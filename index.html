@@ -2577,11 +2577,12 @@ const PO=window.TRESOR_PEER||{},PRE='tresor-sb-';
 const rand=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),x=>'abcdefghjkmnpqrstuvwxyz23456789'[x%31]).join('');
 let peer,netText='Verbindung wird aufgebaut …';const conns=new Set();
 const online=i=>[...conns].some(c=>c.open&&c.team===i);
+const isReady=i=>online(i)&&S.rdy?.[i]===S.claim[i];
 function lobby(){
  if(location.protocol==='file:')return '<p class="msg">Diese Datei ist noch nicht hochgeladen. Handys können sich erst verbinden, wenn sie unter einer Webadresse (https) liegt. Ohne Handys nutzt ihr die Offline-Version.</p>';
  const url=location.href.split('#')[0]+'#r='+S.code,q=qrcode(0,'M');q.addData(url);q.make();
  return `<div id="qr" role="img" aria-label="QR-Code zum Mitspielen">${q.createSvgTag({scalable:true,margin:0})}</div><p class="net"><a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit;word-break:break-all">${esc(url)}</a></p>
- <div class="chips">${teams().map((n,i)=>`<span style="--t:${TC[i]}" class="${online(i)?'ok':''}">${esc(n)} ${online(i)?'✓ verbunden':'fehlt'}</span>`).join('')}</div>
+ <div class="chips">${teams().map((n,i)=>`<span style="--t:${TC[i]}" class="${isReady(i)?'ok':''}">${esc(n)} ${isReady(i)?'✓ bereit':online(i)?'ist da':'fehlt'}</span>`).join('')}</div>${teams().every((_,i)=>isReady(i))?'<h3 style="text-align:center;margin-top:12px">Alle Teams sind bereit!</h3>':''}
  <p class="net">${netText}</p><div class="row" style="justify-content:center"><button data-a="free">Teamwahl zurücksetzen</button></div>`;
 }
 // Jedes Handy bekommt nur, was sein Team sehen darf
@@ -2589,7 +2590,7 @@ function view(c){
  const i=c.team,last=S.rounds.at(-1),run=S.ph==='run'||S.ph==='count';
  return {t:'state',ph:S.ph,rid:S.rid||0,names:teams(),lv:S.lv.slice(0,S.n),bonus:S.bonus,team:i,taken:teams().map((_,k)=>online(k)),
   left:run?Math.max(0,S.end-Date.now()):0,sec:S.sec,round:S.rounds.length+1,thief:thiefRound(),
-  lock:i!=null?S.locks[i]||0:0,
+  lock:i!=null?S.locks[i]||0:0,ok:i!=null&&isReady(i),first:!S.rounds.length,
   res:S.ph==='result'&&i!=null?{y:last.y,d:last.t[i]?.d||0,total:score(i),steal:last.steal?S.names[last.steal.to]+' klaut '+S.names[last.steal.from]+' 10 Punkte!':''}:null};
 }
 function broadcast(){if(ROOM)return;for(const c of conns)if(c.open){if(c.team!=null&&c.team>=S.n)c.team=null;c.send(view(c))}}
@@ -2597,6 +2598,7 @@ function receive(c,m){
  if(!m||typeof m!=='object')return;
  if(m.t==='hello'){c.cid=String(m.id).slice(0,20);const k=Object.keys(S.claim).find(k=>S.claim[k]===c.cid);if(k!=null&&+k<S.n)c.team=+k}
  else if(m.t==='pick'){const k=m.team;if(Number.isInteger(k)&&k>=0&&k<S.n&&(!online(k)||c.team===k)){for(const x in S.claim)if(S.claim[x]===c.cid)delete S.claim[x];S.claim[k]=c.cid;c.team=k}}
+ else if(m.t==='ready'){if(c.team!=null){S.rdy=S.rdy||{};S.rdy[c.team]=c.cid}}
  else if(m.t==='tip'){
   const i=c.team,y=+m.y,p=m.p;
   if(i==null||S.ph!=='run'||m.rid!==S.rid||S.locks[i]||!Number.isInteger(y)||y<1900||y>2030||![0,1,2,3].includes(p))return broadcast();
@@ -2638,7 +2640,7 @@ function player(){
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){awake();connect()}});
  function draw(){
   if(draft.rid!==st.rid){draft={rid:st.rid,y:'',p:1,name:''};sent=null}
-  const i=st.team,k=JSON.stringify([st.ph,st.rid,i,st.lock,st.names,st.lv,st.bonus,i==null?st.taken:0,st.res]);
+  const i=st.team,k=JSON.stringify([st.ph,st.rid,i,st.lock,st.names,st.lv,st.bonus,i==null?st.taken:0,st.ok,st.first,st.res]);
   if(k===key)return;key=k;
   if(i==null){$('pv').innerHTML=`<h2>Welches Team seid ihr?</h2><div class="pick">${st.names.map((n,x)=>`<button style="--t:${TC[x]}" data-team="${x}" ${st.taken[x]?'disabled':''}>${esc(n)}</button>`).join('')}</div>`;return}
   const l=st.lv[i],head=`<p style="color:${TC[i]};font-weight:800">♫ ${esc(st.names[i])} · ${icon(l)} ${LV[l].n}</p>`;
@@ -2650,6 +2652,7 @@ function player(){
    <button class="go" id="done">Fertig!</button>`;
   else if(st.ph==='run'||st.ph==='entry'){const m=st.lock;h=`<div class="hero"><div><h2>${m?'Zu! ×'+m:'Zeit abgelaufen'}</h2><p>${m&&sent?`Euer Tipp: ${esc(sent.y)}, ${lab(l,sent.p)}`:m?'Euer Tipp ist gespeichert.':'Diesmal ohne Tipp.'}</p></div>${THIEF}</div>`}
   else if(st.ph==='result'&&st.res){const x=st.res;h=`<div class="hero"><div><h2>${x.d>0?'+':''}${x.d} Punkte</h2><p>Das Jahr war ${x.y}. Ihr habt jetzt ${x.total} Punkte.</p>${x.steal?`<p><b>${esc(x.steal)}</b></p>`:''}</div>${THIEF}</div>`}
+  else if(st.first&&st.ph!=='count'&&!st.ok)h=`<div class="hero"><div><h2>Seid ihr da?</h2><p>Tippt auf den Knopf, dann sieht das Tablet, dass ihr startklar seid.</p></div>${THIEF}</div><button class="go" id="rdy">Wir sind bereit!</button>`;
   else h=`<div class="hero"><div><h2>${st.ph==='count'?'Gleich geht\'s los!':'Runde '+st.round}</h2><p>${st.thief?'Der Musikdieb ist unterwegs!':'Wartet auf den Start am Tablet.'}</p></div>${THIEF}</div>`;
   $('pv').innerHTML=head+h;check();
  }
@@ -2659,6 +2662,7 @@ function player(){
   const b=e.target.closest('button');if(!b)return;awake();
   if(b.dataset.team&&con?.open)con.send({t:'pick',team:+b.dataset.team});
   else if(b.dataset.p){draft.p=+b.dataset.p;for(const x of b.parentNode.children)x.setAttribute('aria-pressed',x===b)}
+  else if(b.id==='rdy'){if(con?.open)con.send({t:'ready'})}
   else if(b.id==='done'){if(!con?.open)return net('Gerade nicht verbunden, bitte kurz warten.');sent={...draft};con.send({t:'tip',rid:st.rid,y:+draft.y,p:draft.p,name:draft.name})}
  });
  setInterval(()=>{if(!$('left'))return;const l=Math.max(0,end-Date.now());$('left').textContent=Math.ceil(l/1000)+' s';$('x').textContent='×'+multAt(st.sec*1000-l)},100);
@@ -2681,12 +2685,12 @@ $('main').addEventListener('click',e=>{if(ROOM)return;
  else if(a==='lv')S.lv[i]=v;
  else if(a==='all')S.lv=S.lv.map(()=>v);
  else if(a==='m'){const t=S.tips[i];t.m=(t.m+3)%4}
- else if(a==='begin'){S.rounds=[];return go('ready')}
+ else if(a==='begin'){S.rdy={};S.rounds=[];return go('ready')}
  else if(a==='start'){wake();S.locks=[];S.got=[];S.rid=(S.rid||0)+1;if(S.pre){S.end=Date.now()+3000;return go('count')}S.ph='run';run();return}
  else if(a==='stop')return finish();
  else if(a==='abort')return go('ready');
  else if(a==='next')return go('ready');
- else if(a==='again'){S.rounds=[];return go('ready')}
+ else if(a==='again'){S.rdy={};S.rounds=[];return go('ready')}
  else if(a==='reveal'){if(+S.year>=1900&&+S.year<=2030&&Number.isInteger(+S.year)){S.revealed=true;msg=''}else msg='Trag zuerst das echte Jahr ein (1900 bis 2030).'}
  else if(a==='free'){S.claim={};for(const c of conns)c.team=null}
  else if(a==='undo'){S.revealed=true;const r=S.rounds.pop();S.year=String(r.y);S.tips=r.t.map(({d,lv,...t})=>t);return go('entry')}
