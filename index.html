@@ -2619,19 +2619,20 @@ function host(){
 }
 function player(){
  let me;try{me=localStorage.getItem('tresorid')||rand();localStorage.setItem('tresorid',me)}catch{me=rand()}
- let st=null,con,key='',draft={rid:-1,y:'',p:1,name:''},sent=null,end=0,lock;
+ let st=null,con,tried=0,tries=0,key='',draft={rid:-1,y:'',p:1,name:''},sent=null,end=0,lock;
  $('menu').hidden=true;
- $('main').innerHTML='<div id="pv"></div><p class="net" id="net">Verbinde mit dem Tablet …</p>';
+ $('main').innerHTML='<div id="pv"></div><p class="net" id="net">Verbinde mit dem Tablet … · Version 2</p>';
  const net=x=>$('net').textContent=x;
  const awake=async()=>{try{lock=await navigator.wakeLock?.request('screen')}catch{}};
  function connect(){
-  if(!peer||peer.destroyed){peer=new Peer(PO);peer.on('open',connect);peer.on('error',()=>{net('Tablet nicht erreichbar, neuer Versuch …');retry()});return}
+  if(!peer||peer.destroyed){peer=new Peer(PO);peer.on('open',connect);peer.on('error',e=>{tried=0;net(tries>2?'Keine Verbindung. Tablet-Seite offen lassen und Handy ins selbe WLAN wie das Tablet bringen.':'Tablet nicht erreichbar, neuer Versuch … ('+e.type+')');retry()});return}
   if(peer.disconnected){peer.reconnect();return retry()}
-  if(!peer.open||con?.open)return;
-  con?.close();con=peer.connect(PRE+ROOM,{reliable:true});
-  con.on('open',()=>{net('Mit dem Tablet verbunden');con.send({t:'hello',id:me})});
+  if(!peer.open||con?.open||Date.now()-tried<15000)return;
+  const old=con;con=null;old?.close();tried=Date.now();const c=con=peer.connect(PRE+ROOM,{reliable:true});net('Tablet wird gesucht … (Versuch '+(++tries)+')');
+  con.on('open',()=>{if(c!==con)return;tries=0;net('Mit dem Tablet verbunden');con.send({t:'hello',id:me})});
   con.on('data',m=>{if(m?.t!=='state')return;st=m;end=Date.now()+m.left;draw()});
-  con.on('close',()=>{net('Verbindung getrennt, neuer Versuch …');retry()});
+  con.on('close',()=>{if(c!==con)return;tried=0;key='';net('Verbindung getrennt, neuer Versuch …');retry()});
+  con.on('error',()=>{if(c!==con)return;tried=0;retry()});
  }
  let rt;const retry=()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!con?.open){connect();retry()}},2500)};
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){awake();connect()}});
